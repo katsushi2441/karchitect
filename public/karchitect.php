@@ -435,6 +435,7 @@ footer a{color:var(--indigo)}
 <!-- Google tag (gtag.js) --><script async src="https://www.googletagmanager.com/gtag/js?id=G-BP0650KDFR"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-BP0650KDFR');</script>
 <script>(function(){var s=document.createElement('script');s.src='https://kurage.exbridge.jp/simpletrack.php?url='+encodeURIComponent(location.href)+'&ref='+encodeURIComponent(document.referrer);document.head.appendChild(s)})();</script>
+<?php if (in_array($_SERVER['HTTP_HOST'] ?? '', array('kurage.exbridge.jp', 'proto.exbridge.jp'), true)) { echo '<script src="https://kurage.exbridge.jp/partner-bar.js" defer></script>'; } // 共通ヘッダーと再販パートナー募集（kurage_web/partner-bar.js・当社の公開先だけ） ?>
 </head><body>
 <main>
   <section class="hero">
@@ -527,7 +528,7 @@ $runtime = '<script>'
     . '</script>'
     . '<script async src="https://www.googletagmanager.com/gtag/js?id=G-BP0650KDFR"></script>'
     . '<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag("js",new Date());gtag("config","G-BP0650KDFR");</script>'
-    . '<script>(function(){var s=document.createElement("script");s.src="https://kurage.exbridge.jp/simpletrack.php?url="+encodeURIComponent(location.href)+"&ref="+encodeURIComponent(document.referrer);document.head.appendChild(s)})();</script>';
+    . '<script>(function(){var s=document.createElement("script");s.src="https://kurage.exbridge.jp/simpletrack.php?url="+encodeURIComponent(location.href)+"&ref="+encodeURIComponent(document.referrer);document.head.appendChild(s)})();</script>' . (in_array($_SERVER['HTTP_HOST'] ?? '', array('kurage.exbridge.jp', 'proto.exbridge.jp'), true) ? '<script src="https://kurage.exbridge.jp/partner-bar.js" defer></script>' : '');
 $html = str_replace('</head>', $runtime . '</head>', $html);
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store, max-age=0');
