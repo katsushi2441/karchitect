@@ -234,6 +234,122 @@ function kar_proxy($method, $path, $user, $consume_credit_user = null) {
     exit;
 }
 
+/**
+ * AI の窓口（MCP・読むだけ・2026-12-05）。手元の karchitect_mcp.php から
+ * POST karchitect.php?api=mcp {cmd,args,agent}・ヘッダ X-KArchitect-MCP-Token で呼ぶ。
+ * KARCHITECT_MCP_TOKEN（32字以上）と KARCHITECT_MCP_USER（どの利用者の設計を読むか）が
+ * karchitect_config.php に無ければ閉じている（404）。設計の変更・AIとの対話・設計書の出力（課金対象）はしない。
+ * 呼ばれたことは karchitect_data/mcp_log.jsonl に残す。
+ */
+function kar_mcp_out($status, $data) {
+    http_response_code((int)$status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, max-age=0');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function kar_mcp_project($user, $id) {
+    if (!is_string($id) || !preg_match('/^[a-f0-9]{12}$/', $id)) {
+        kar_mcp_out(400, array('error' => 'project_id は12桁の英数字です'));
+    }
+    list($st, $p) = kar_backend_get('/api/projects/' . $id, $user);
+    if ($st === 404) {
+        kar_mcp_out(404, array('error' => 'その設計はありません'));
+    }
+    if ($st !== 200 || !is_array($p)) {
+        kar_mcp_out(502, array('error' => 'Kurage Architect APIへ接続できません'));
+    }
+    return $p;
+}
+
+function kar_mcp_run() {
+    $tok = defined('KARCHITECT_MCP_TOKEN') ? (string)KARCHITECT_MCP_TOKEN : '';
+    $user = defined('KARCHITECT_MCP_USER') ? (string)KARCHITECT_MCP_USER : '';
+    if (strlen($tok) < 32 || !preg_match('/^[A-Za-z0-9_]{1,200}$/', $user)) {
+        kar_mcp_out(404, array('error' => 'not found'));
+    }
+    if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
+        kar_mcp_out(405, array('error' => 'POST で呼んでください'));
+    }
+    $sent = isset($_SERVER['HTTP_X_KARCHITECT_MCP_TOKEN']) ? (string)$_SERVER['HTTP_X_KARCHITECT_MCP_TOKEN'] : '';
+    if ($sent === '' || !hash_equals($tok, $sent)) {
+        usleep(300000);
+        kar_mcp_out(401, array('error' => 'トークンが違います'));
+    }
+    $raw = (string)file_get_contents('php://input');
+    $in = strlen($raw) <= 20000 ? json_decode($raw, true) : null;
+    if (!is_array($in) || !isset($in['cmd']) || !is_string($in['cmd'])) {
+        kar_mcp_out(400, array('error' => '{"cmd":…,"args":{…}} の JSON で送ってください'));
+    }
+    $cmd = $in['cmd'];
+    $args = (isset($in['args']) && is_array($in['args'])) ? $in['args'] : array();
+    $agent = isset($in['agent']) ? substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string)$in['agent']), 0, 60) : '';
+    if (!in_array($cmd, array('projects', 'project', 'questions'), true)) {
+        kar_mcp_out(400, array('error' => '使えるのは projects・project・questions です'));
+    }
+    $log = __DIR__ . '/karchitect_data/mcp_log.jsonl';
+    @file_put_contents($log, json_encode(array('at' => date('c'), 'agent' => $agent, 'cmd' => $cmd,
+        'project_id' => isset($args['project_id']) ? substr((string)$args['project_id'], 0, 20) : ''),
+        JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX);
+
+    if ($cmd === 'projects') {
+        list($st, $rows) = kar_backend_get('/api/projects', $user);
+        if ($st !== 200 || !is_array($rows)) {
+            kar_mcp_out(502, array('error' => 'Kurage Architect APIへ接続できません'));
+        }
+        $out = array();
+        foreach ($rows as $r) {
+            $out[] = array('id' => $r['id'], 'name' => $r['name'], 'stage' => $r['stage'],
+                'completeness' => $r['completeness'], 'updated_at' => $r['updated_at']);
+        }
+        kar_mcp_out(200, $out);
+    }
+    $p = kar_mcp_project($user, isset($args['project_id']) ? $args['project_id'] : '');
+    $req = isset($p['requirements']) && is_array($p['requirements']) ? $p['requirements'] : array();
+    $g = function ($k) use ($req) { return isset($req[$k]) ? $req[$k] : array(); };
+    if ($cmd === 'questions') {
+        $order = array('blocking' => 0, 'important' => 1, 'optional' => 2);
+        $qs = array();
+        foreach ($g('open_questions') as $q) {
+            if (($q['status'] ?? 'open') !== 'open') continue;
+            $qs[] = array('id' => $q['id'], 'question' => $q['question'], 'category' => $q['category'] ?? '',
+                'importance' => $q['importance'] ?? 'important');
+        }
+        usort($qs, function ($a, $b) use ($order) { return ($order[$a['importance']] ?? 9) - ($order[$b['importance']] ?? 9); });
+        kar_mcp_out(200, array('project' => $p['name'], 'stage' => $p['stage'], 'open_questions' => $qs,
+            'next_action' => $p['next_action'] ?? null));
+    }
+    $frs = array();
+    foreach ($g('functional_requirements') as $f) {
+        $frs[] = array('id' => $f['id'], 'title' => $f['title'], 'priority' => $f['priority'] ?? '',
+            'status' => $f['status'] ?? '', 'acceptance_criteria' => $f['acceptance_criteria'] ?? array());
+    }
+    $decs = array();
+    foreach ($g('decisions') as $d) {
+        $decs[] = array('topic' => $d['topic'], 'decision' => $d['decision'], 'status' => $d['status'] ?? '');
+    }
+    $ents = array();
+    foreach ($g('data_entities') as $e) {
+        $ents[] = array('name' => $e['name'], 'purpose' => $e['purpose'] ?? '');
+    }
+    $open = 0;
+    foreach ($g('open_questions') as $q) { if (($q['status'] ?? 'open') === 'open') $open++; }
+    kar_mcp_out(200, array(
+        'id' => $p['id'], 'name' => $p['name'], 'stage' => $p['stage'], 'completeness' => $p['completeness'],
+        'summary' => $req['summary'] ?? '', 'purpose' => $req['purpose'] ?? '',
+        'target_users' => $g('target_users'), 'in_scope' => $g('in_scope'), 'out_of_scope' => $g('out_of_scope'),
+        'functional_requirements' => $frs, 'data_entities' => $ents, 'decisions' => $decs,
+        'constraints' => $g('constraints'), 'open_questions_count' => $open,
+        'design_warnings' => $p['design_warnings'] ?? array(), 'next_action' => $p['next_action'] ?? null,
+        'updated_at' => $p['updated_at'],
+    ));
+}
+
+if (isset($_GET['api']) && $_GET['api'] === 'mcp') {
+    kar_mcp_run();
+}
+
 if (isset($_GET['api'])) {
     if (!$logged_in || $session_user === '') {
         kar_error(401, 'Xでログインしてください');

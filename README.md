@@ -15,6 +15,23 @@ Kurage Architect (`karchitect`) は、ローカルの Gemma 4 12B と相談し�
 - Gemma 4 12BをOllama経由でローカル実行
 - LLM障害時もユーザー回答を失わないフォールバック保存
 
+## AI の窓口（MCP・読むだけ）
+
+Claude などの AI から、設計の一覧・設計1件の要件（目的・範囲・機能要件・データ・決めたこと）・まだ決まっていないこと（未決事項）を読めます。
+要件の書き換え・AI との対話・設計書の出力（課金対象）はしません。呼び出しは `karchitect_data/mcp_log.jsonl` に残ります。
+
+1. `public/karchitect_config.php` に `KARCHITECT_MCP_TOKEN`（32字以上）と `KARCHITECT_MCP_USER`（読ませる利用者名）を入れる。無ければ `?api=mcp` は 404（閉じている）
+2. 手元の PC に `public/karchitect_mcp.php` を置き、AI に登録する
+
+```bash
+claude mcp add karchitect \
+  -e KARCHITECT_URL=https://example.co.jp/karchitect.php \
+  -e KARCHITECT_TOKEN=（サーバーに入れた合言葉） \
+  -- php /path/to/karchitect_mcp.php
+```
+
+道具は `arch_projects`・`arch_project`・`arch_questions` の3つです。
+
 ## OSS統合
 
 `vendor/`には固定コミットのGitサブモジュールとして次を配置しています。

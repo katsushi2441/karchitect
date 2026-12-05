@@ -5,3 +5,6 @@ define('KARCHITECT_API_BASE', getenv('KARCHITECT_API_BASE') ?: 'http://exbridge.
 define('KARCHITECT_API_TOKEN', getenv('KARCHITECT_API_TOKEN') ?: 'CHANGE_ME');
 // RQDB4AIの待ち行列を含むため、API側の待機上限(既定1200秒)より長くする。
 define('KARCHITECT_API_TIMEOUT', (int)(getenv('KARCHITECT_API_TIMEOUT') ?: 1260));
+// AI の窓口（MCP・読むだけ）。2行とも無ければ閉じている（404）。手元の karchitect_mcp.php から使う。
+// define('KARCHITECT_MCP_TOKEN', '');   // php -r "echo bin2hex(random_bytes(32));" で作る（32字以上）
+// define('KARCHITECT_MCP_USER', '');    // どの利用者の設計を読ませるか（ログインの利用者名）
