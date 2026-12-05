@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import logging
+import re
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, attachments
-from .config import ADMIN_USERS, DATA_DIR, DEFAULT_MODEL, DEV_USER, INTERNAL_TOKEN, STATIC_DIR
+from .config import ADMIN_USERS, DATA_DIR, DEFAULT_MODEL, DEV_USER, INTERNAL_TOKEN, MCP_TOKEN, MCP_USER, STATIC_DIR
 from .db import (
     add_attachment,
     add_message,
@@ -53,6 +54,7 @@ from .models import (
     ProjectDetail,
     ProjectSummary,
     Requirements,
+    now_iso,
 )
 from .policies import (
     apply_policy_choice,
@@ -629,3 +631,70 @@ def re_mermaid_blocks(markdown_text: str) -> list[str]:
     import re
 
     return [block.strip() for block in re.findall(r"```mermaid\s*(.*?)```", markdown_text, re.DOTALL)]
+
+
+# ---- AI の窓口（MCP・読むだけ・2026-12-05） ----
+# 手元の public/karchitect_mcp.php（stdio の MCP サーバー）から POST /mcp {cmd,args,agent}・
+# ヘッダ X-KArchitect-MCP-Token で呼ぶ。PHP の入口（karchitect.php?api=mcp）と同じ形で返す。
+# 要件の書き換え・AI との対話・設計書の出力はしない。呼び出しは data/mcp_log.jsonl に残す。
+MCP_IMPORTANCE = {"blocking": 0, "important": 1, "optional": 2}
+
+
+def _mcp_out(status: int, data) -> JSONResponse:
+    return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/mcp")
+async def mcp(payload: dict, x_karchitect_mcp_token: str = Header(default="")) -> JSONResponse:
+    if len(MCP_TOKEN) < 32:
+        return _mcp_out(404, {"error": "not found"})
+    if not x_karchitect_mcp_token or not hmac.compare_digest(
+        x_karchitect_mcp_token.encode("utf-8"), MCP_TOKEN.encode("utf-8")
+    ):
+        await asyncio.sleep(0.3)
+        return _mcp_out(401, {"error": "トークンが違います"})
+    cmd = payload.get("cmd")
+    args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+    if cmd not in ("projects", "project", "questions"):
+        return _mcp_out(400, {"error": "使えるのは projects・project・questions です"})
+    agent = "".join(c for c in str(payload.get("agent", ""))[:60] if ord(c) >= 32)
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with (DATA_DIR / "mcp_log.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": now_iso(), "agent": agent, "cmd": cmd,
+                                 "project_id": str(args.get("project_id", ""))[:20]}, ensure_ascii=False) + "\n")
+    except OSError:
+        logger.warning("mcp log write failed")
+    owner = MCP_USER
+    if cmd == "projects":
+        return _mcp_out(200, [
+            {"id": s.id, "name": s.name, "stage": s.stage, "completeness": s.completeness, "updated_at": s.updated_at}
+            for s in (_row_summary(r) for r in list_projects(owner))
+        ])
+    pid = args.get("project_id")
+    if not isinstance(pid, str) or not re.fullmatch(r"[a-f0-9]{12}", pid):
+        return _mcp_out(400, {"error": "project_id は12桁の英数字です"})
+    if not get_project(owner, pid):
+        return _mcp_out(404, {"error": "その設計はありません"})
+    d = _detail(owner, pid)
+    req = d.requirements
+    na = d.next_action.model_dump() if hasattr(d.next_action, "model_dump") else d.next_action
+    if cmd == "questions":
+        qs = [{"id": q.id, "question": q.question, "category": q.category, "importance": q.importance}
+              for q in req.open_questions if q.status == "open"]
+        qs.sort(key=lambda q: MCP_IMPORTANCE.get(q["importance"], 9))
+        return _mcp_out(200, {"project": d.name, "stage": d.stage, "open_questions": qs, "next_action": na})
+    return _mcp_out(200, {
+        "id": d.id, "name": d.name, "stage": d.stage, "completeness": d.completeness,
+        "summary": req.summary, "purpose": req.purpose, "target_users": req.target_users,
+        "in_scope": req.in_scope, "out_of_scope": req.out_of_scope,
+        "functional_requirements": [
+            {"id": f.id, "title": f.title, "priority": f.priority, "status": f.status,
+             "acceptance_criteria": f.acceptance_criteria} for f in req.functional_requirements],
+        "data_entities": [{"name": e.name, "purpose": e.purpose} for e in req.data_entities],
+        "decisions": [{"topic": x.topic, "decision": x.decision, "status": x.status} for x in req.decisions],
+        "constraints": req.constraints,
+        "open_questions_count": sum(1 for q in req.open_questions if q.status == "open"),
+        "design_warnings": [w.model_dump() if hasattr(w, "model_dump") else w for w in d.design_warnings],
+        "next_action": na, "updated_at": d.updated_at,
+    })

@@ -6,7 +6,9 @@
  * AI は読むだけ：設計の一覧・設計1件の要件（目的・範囲・機能要件・データ・決めたこと）・まだ決まっていないこと。
  * 要件の書き換え・AI との対話・設計書の出力はしない。呼び出しはサーバーの karchitect_data/mcp_log.jsonl に残る。
  *
- * サーバー側の準備: karchitect_config.php に次の2行を入れる（無ければ窓口は閉じている）
+ * サーバー側の準備（Python の本体だけで使うとき）: 環境変数 KARCHITECT_MCP_TOKEN（32字以上）と KARCHITECT_MCP_USER（単独利用なら不要）を入れて
+ *   本体を起動し直し、KARCHITECT_URL に本体の URL（例 http://127.0.0.1:18347）を渡す。
+ * サーバー側の準備（PHP の入口 karchitect.php を通すとき）: karchitect_config.php に次の2行を入れる（無ければ窓口は閉じている）
  *   define('KARCHITECT_MCP_TOKEN', '（php -r "echo bin2hex(random_bytes(32));" で作った文字列）');
  *   define('KARCHITECT_MCP_USER', '（どの利用者の設計を読ませるか。ログインの利用者名）');
  *
@@ -36,7 +38,10 @@ if (stripos($URL, 'https://') !== 0 && stripos($URL, 'http://127.0.0.1') !== 0 &
 
 function kar_bridge_api($cmd, $args)
 {
-    $ch = curl_init($GLOBALS['URL'] . (strpos($GLOBALS['URL'], '?') === false ? '?' : '&') . 'api=mcp');
+    // PHP の入口（…/karchitect.php）なら ?api=mcp、Python の本体（http://127.0.0.1:18347 など）なら /mcp
+    $u = $GLOBALS['URL'];
+    $endpoint = preg_match('#\.php($|\?)#', $u) ? $u . (strpos($u, '?') === false ? '?' : '&') . 'api=mcp' : rtrim($u, '/') . '/mcp';
+    $ch = curl_init($endpoint);
     curl_setopt_array($ch, array(
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode(array('cmd' => $cmd, 'args' => $args ? $args : new stdClass(), 'agent' => $GLOBALS['AGENT']), JSON_UNESCAPED_UNICODE),

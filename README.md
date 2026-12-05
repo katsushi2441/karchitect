@@ -18,19 +18,19 @@ Kurage Architect (`karchitect`) は、ローカルの Gemma 4 12B と相談し�
 ## AI の窓口（MCP・読むだけ）
 
 Claude などの AI から、設計の一覧・設計1件の要件（目的・範囲・機能要件・データ・決めたこと）・まだ決まっていないこと（未決事項）を読めます。
-要件の書き換え・AI との対話・設計書の出力（課金対象）はしません。呼び出しは `karchitect_data/mcp_log.jsonl` に残ります。
+要件の書き換え・AI との対話・設計書の出力（課金対象）はしません。呼び出しは `data/mcp_log.jsonl`（PHP の入口なら `karchitect_data/mcp_log.jsonl`）に残ります。
 
-1. `public/karchitect_config.php` に `KARCHITECT_MCP_TOKEN`（32字以上）と `KARCHITECT_MCP_USER`（読ませる利用者名）を入れる。無ければ `?api=mcp` は 404（閉じている）
+1. Python の本体だけで使うなら、環境変数 `KARCHITECT_MCP_TOKEN`（32字以上）を入れて起動し直す（`POST /mcp`。複数人モードなら `KARCHITECT_MCP_USER` で読ませる利用者を決める）。PHP の入口を通すなら `public/karchitect_config.php` に `KARCHITECT_MCP_TOKEN` と `KARCHITECT_MCP_USER` を入れる（`?api=mcp`）。どちらも、無ければ 404（閉じている）
 2. 手元の PC に `public/karchitect_mcp.php` を置き、AI に登録する
 
 ```bash
 claude mcp add karchitect \
-  -e KARCHITECT_URL=https://example.co.jp/karchitect.php \
+  -e KARCHITECT_URL=http://127.0.0.1:18347 \
   -e KARCHITECT_TOKEN=（サーバーに入れた合言葉） \
   -- php /path/to/karchitect_mcp.php
 ```
 
-道具は `arch_projects`・`arch_project`・`arch_questions` の3つです。
+`KARCHITECT_URL` は Python の本体の URL（同じマシンなら `http://127.0.0.1:18347`）か、PHP の入口の `https://…/karchitect.php`。道具は `arch_projects`・`arch_project`・`arch_questions` の3つです。
 
 ## OSS統合
 

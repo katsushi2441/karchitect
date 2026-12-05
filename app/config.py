@@ -39,3 +39,8 @@ RQDB4AI_FUNCTION = (
 RQDB4AI_POLL_INTERVAL = max(0.5, float(os.environ.get("KARCHITECT_RQDB4AI_POLL_INTERVAL", "2")))
 # 待ち行列に並ぶぶん直叩きより待たされる。LLM_TIMEOUT より長く取る。
 RQDB4AI_WAIT_TIMEOUT = max(60.0, float(os.environ.get("KARCHITECT_RQDB4AI_WAIT_TIMEOUT", "1200")))
+
+# AI の窓口（MCP・読むだけ・2026-12-05）。POST /mcp。トークンが空（32字未満）なら閉じている（404）。
+# KARCHITECT_MCP_USER はどの利用者の設計を読ませるか。単独利用モードなら DEV_USER のまま。
+MCP_TOKEN = os.environ.get("KARCHITECT_MCP_TOKEN", "").strip()
+MCP_USER = os.environ.get("KARCHITECT_MCP_USER", "").strip() or DEV_USER
