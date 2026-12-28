@@ -118,6 +118,11 @@ PHPゲートウェイが認証済みXユーザー名と内部トークンをAPI�
 .venv/bin/pytest -q
 ```
 
+## 導入と本
+
+- 導入一式と導入の支援: [Kurage App Store の商品ページ](https://kappstore.exbridge.jp/app.php?id=cfb7c4a69621600f)
+- このシステムを土台にした電子書籍: [『システム開発会社が始めるAIの要件聞き取りと設計書づくり』](https://www.exdirect.net/mind/system-kaihatsu-youken-kikitori-shinjigyou)
+
 ## ライセンス
 
 MIT
