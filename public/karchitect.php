@@ -603,11 +603,14 @@ footer a{color:var(--indigo)}
   <h3 class="sec-title disp">できること</h3>
   <div class="grid3">
     <div class="card"><span class="ic">💬</span><b>AIが要件を聞き出す</b><p>不足情報を1〜3問ずつ確認しながら、確定事項・提案・仮定・未決事項を分けて整理します。</p></div>
-    <div class="card"><span class="ic">🗺️</span><b>構成図まで自動生成</b><p>アーキテクチャ図・クラス図・シーケンス図をMermaidで生成。設計書に組み込まれます。</p></div>
-    <div class="card"><span class="ic">📄</span><b>そのまま渡せる出力</b><p>Markdown・要件JSON・HTML・PDFで出力。AIコーディング(バイブコーディング)の入力にも最適です。</p></div>
+    <div class="card"><span class="ic">🗺️</span><b>構成図まで自動生成</b><p>業務の流れ・シーケンス図・構成図・データの図を下書き。設計書に組み込まれます。</p></div>
+    <div class="card"><span class="ic">📄</span><b>そのまま渡せる出力</b><p>Word・PDF・HTML・Markdown・要件JSONで出力。AIコーディング(バイブコーディング)の入力にも最適です。</p></div>
     <div class="card"><span class="ic">🔒</span><b>ローカルLLMで完結</b><p>頭脳はローカルのGemma 4。アイデアが外部のAI事業者に送られることはありません。</p></div>
     <div class="card"><span class="ic">🧭</span><b>仕様駆動フロー</b><p>discover → clarify → specify → plan → design → review → ready の7段階で設計が育ちます。</p></div>
     <div class="card"><span class="ic">🛟</span><b>回答を失わない</b><p>LLM障害時もあなたの回答は保存。復旧後に続きから設計を進められます。</p></div>
+    <div class="card"><span class="ic">📝</span><b>議事録から要望を拾う</b><p>打ち合わせの記録や文字起こしを貼ると、元の発言つきの候補に分けます。選んだものだけが要件に入ります。</p></div>
+    <div class="card"><span class="ic">✅</span><b>提案と確認済みを分ける</b><p>AIが書いたものは、すべて「提案」。「確認済み」は、人が押したときだけ付きます。</p></div>
+    <div class="card"><span class="ic">🤝</span><b>お客様に確かめていただく</b><p>専用のリンクで、項目ごとに「これでよい」か「直してほしい」を返してもらえます。版も残ります。</p></div>
   </div>
 
   <h2 class="sec disp">HOW IT WORKS</h2>
@@ -615,7 +618,7 @@ footer a{color:var(--indigo)}
   <div class="steps">
     <div class="step"><b>Xでログイン</b><p>登録不要。設計プロジェクトはXアカウントごとに分離されます。</p></div>
     <div class="step"><b>作りたいものを話す</b><p>短い説明でOK。Kurageさんが必要なことを質問しながら要件を固めます。</p></div>
-    <div class="step"><b>設計書を受け取る</b><p>Markdown / JSON / Mermaid / PDFでダウンロード。実装へ直行できます。</p></div>
+    <div class="step"><b>設計書を受け取る</b><p>Word / PDF / Markdown / JSON でダウンロード。実装へ直行できます。</p></div>
   </div>
 
   <h2 class="sec disp">PRICING</h2>
