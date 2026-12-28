@@ -54,5 +54,7 @@ def test_document_contains_mermaid_and_open_questions() -> None:
     )
     document = build_markdown(requirements)
     assert "# 予約システム システム設計書" in document
-    assert document.count("```mermaid") == 3
+    # 1.1.0: 決まっていないデータ・順番の図は、空の雛形を出さず「まだ」と書く
+    assert document.count("```mermaid") == 1
+    assert "処理の順番は、まだ整理していません。" in document
     assert "決済は必要ですか？" in document

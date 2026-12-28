@@ -30,6 +30,52 @@ PATCH_LIST_FIELDS = (
 )
 
 
+# 「確認済み」は人だけが付ける。AI の応答に confirmed と書いてあっても採らない。
+# 会話で AI が決めたことが、お客様の決めたことに見えてしまうのを防ぐため（1.1.0）。
+# 値は、その項目を見分ける鍵と、変わったら確認をやり直す中身。
+CONFIRMABLE = {
+    "functional_requirements": (lambda x: x.id, ("title", "description", "acceptance_criteria", "priority"), "draft"),
+    "non_functional_requirements": (lambda x: (x.category, x.requirement), ("target", "priority"), "draft"),
+    "integrations": (lambda x: x.name, ("purpose", "protocol"), "draft"),
+    "decisions": (lambda x: x.id, ("topic", "decision"), "proposed"),
+}
+
+
+def keep_human_status(name: str, before: list, after: list) -> list:
+    """AI が返したリストを、人の確認の印を守って受け取る。
+
+    - 中身が同じ項目は、前の印（確認済み・採用しない）をそのまま引き継ぐ
+    - 新しい項目・中身が変わった項目は「提案」に戻す
+    - 人が確認した項目が AI の応答から抜けていたら、足し戻す
+    - 未決事項に AI が答えを書いたら「AI が記入」と残す
+    """
+    if name == "open_questions":
+        old = {q.id: q for q in before}
+        for q in after:
+            p = old.get(q.id)
+            if p and p.answered_by in {"staff", "customer"}:
+                q.answer, q.status, q.answered_by, q.source = p.answer, p.status, p.answered_by, p.source
+            elif q.answer and (p is None or p.answer != q.answer):
+                q.answered_by = "ai"
+            elif p:
+                q.answered_by = p.answered_by
+            q.source = p.source if p else ""
+        have = {q.id for q in after}
+        return after + [q for q in before if q.id not in have and q.answered_by in {"staff", "customer"}]
+    if name not in CONFIRMABLE:
+        return after
+    key, fields, base = CONFIRMABLE[name]
+    old = {key(x): x for x in before}
+    for x in after:
+        p = old.get(key(x))
+        same = p is not None and all(getattr(p, f) == getattr(x, f) for f in fields)
+        x.status = p.status if same else base
+        if hasattr(x, "source"):
+            x.source = p.source if p else ""
+    have = {key(x) for x in after}
+    return after + [x for x in before if x.status == "confirmed" and key(x) not in have]
+
+
 def apply_requirements_patch(previous: Requirements, patch: RequirementsPatch) -> Requirements:
     """LLMの差分だけを既存要件へ安全に反映する。
 
@@ -46,7 +92,7 @@ def apply_requirements_patch(previous: Requirements, patch: RequirementsPatch) -
     for name in PATCH_LIST_FIELDS:
         value = getattr(patch, name)
         if value:
-            setattr(updated, name, value)
+            setattr(updated, name, keep_human_status(name, getattr(previous, name), value))
 
     if patch.architecture is not None:
         for name, value in patch.architecture.model_dump(exclude_none=True).items():
@@ -162,6 +208,10 @@ PRESERVED_LIST_FIELDS = (
     "assumptions",
     "risks",
     "raw_notes",
+    "business_flows",
+    "screens",
+    "sequences",
+    "flow_notes",
 )
 
 

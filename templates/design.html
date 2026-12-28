@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{TITLE}} — Kurage Architect</title>
   <style>
-    @page { size: A4; margin: 16mm 14mm 18mm; }
+    @page { size: A4; margin: 16mm 14mm 18mm; @bottom-center { content: counter(page) " / " counter(pages); font-size: 9px; color: #64788c; } }
     :root { --ink:#17324d; --muted:#64788c; --aqua:#13a6a6; --line:#cfe6e8; --paper:#fff; --wash:#f4fbfb; }
     * { box-sizing: border-box; }
     body { margin: 0 auto; max-width: 980px; padding: 36px 44px 72px; color: var(--ink); background: var(--paper);
@@ -21,11 +21,13 @@
     code { font-family: "Noto Sans Mono CJK JP","SFMono-Regular",Consolas,monospace; }
     pre { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #f8fbfc; white-space: pre-wrap; }
     .mermaid { margin: 24px auto; text-align: center; }
+    .brandline { display:flex; align-items:center; gap:14px; margin:0 0 18px; color:var(--muted); font-size:12px; }
+    .figure { margin: 18px 0 24px; }
     a { color: #087f8c; }
     @media print {
       body { max-width: none; padding: 0; }
       h2, h3 { break-after: avoid; }
-      table, pre, .mermaid { break-inside: avoid; }
+      pre, .mermaid, tr, .figure { break-inside: avoid; }
     }
     @media (max-width: 700px) { body { padding: 24px 18px 56px; } table { display:block; overflow-x:auto; } }
   </style>

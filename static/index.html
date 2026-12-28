@@ -26,6 +26,7 @@
         <label id="actAsBox" class="act-as hidden">代理:
           <select id="actAsSelect"><option value="">（自分）</option></select>
         </label>
+        <button id="settingsButton" class="button secondary">会社の設定</button>
         <button id="newProjectButton" class="button secondary">新しい設計</button>
         <a id="logoutLink" class="button secondary hidden" href="#">ログアウト</a>
       </div>
@@ -114,6 +115,7 @@
           <div class="export-menu">
             <button id="exportButton" class="button secondary" disabled>書き出す⌄</button>
             <div id="exportOptions" class="export-options hidden">
+              <a id="downloadDocx">Word</a>
               <a id="downloadMarkdown">Markdown</a>
               <a id="downloadJson">要件JSON</a>
               <a id="downloadPdf">PDF</a>
@@ -123,8 +125,10 @@
         </div>
         <div class="document-tabs" role="tablist">
           <button class="tab active" data-tab="preview">プレビュー</button>
-          <button class="tab" data-tab="requirements">要件</button>
-          <button class="tab" data-tab="questions">未決事項</button>
+          <button class="tab" data-tab="items">項目の確認</button>
+          <button class="tab" data-tab="intakes">議事録</button>
+          <button class="tab" data-tab="versions">版とお客様</button>
+          <button class="tab" data-tab="requirements">一覧</button>
         </div>
         <div id="previewTab" class="tab-content active">
           <iframe id="documentFrame" title="システム設計書プレビュー"></iframe>
@@ -137,9 +141,9 @@
         <div id="requirementsTab" class="tab-content">
           <div id="requirementsView" class="requirements-view"></div>
         </div>
-        <div id="questionsTab" class="tab-content">
-          <div id="questionsView" class="questions-view"></div>
-        </div>
+        <div id="itemsTab" class="tab-content"><div id="itemsView" class="studio-view"></div></div>
+        <div id="intakesTab" class="tab-content"><div id="intakesView" class="studio-view"></div></div>
+        <div id="versionsTab" class="tab-content"><div id="versionsView" class="studio-view"></div></div>
       </section>
     </main>
   </div>
@@ -155,7 +159,7 @@
       <label>作りたいシステム
         <textarea id="newProjectIdea" rows="5" maxlength="5000" placeholder="解決したい問題や、思いついている機能を書いてください"></textarea>
       </label>
-      <p class="input-caution"><b>入力前にご確認ください。</b>
+      <p class="input-caution hidden" id="kurageCaution"><b>入力前にご確認ください。</b>
         生成された設計書は<b>オープンソースと同じ扱い</b>とし、当社も自由に改変・再配布します。
         お客様が独占的に権利を主張できるものではありません。
         <b>公開されては困る事業情報や、秘匿したい独自のアイデアは入力しないでください。</b>
@@ -169,6 +173,8 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="studioDialog"></dialog>
 
   <dialog id="billingDialog">
     <form method="dialog" onsubmit="return false">
@@ -202,7 +208,7 @@
     <form method="dialog" onsubmit="return false">
       <div class="dialog-kicker">EXPORT</div>
       <h2>2回目からの出力は有料です</h2>
-      <p>設計書の出力（Markdown / PDF / JSON / Mermaid）は<b>1回目は無料</b>。2回目からは<b>都度 100円 または 10,000 URLAI</b>です。残り出力クレジット: <b id="exportCredits">-</b></p>
+      <p>設計書の出力（Word / Markdown / PDF / JSON / Mermaid）は<b>1回目は無料</b>。2回目からは<b>都度 100円 または 10,000 URLAI</b>です。残り出力クレジット: <b id="exportCredits">-</b></p>
       <div class="bill-methods">
         <div class="bill-method">
           <h3>💳 100円（PayPal）</h3>
@@ -227,5 +233,6 @@
   </dialog>
 
   <script src="/static/app.js" defer></script>
+  <script src="/static/studio.js" defer></script>
 </body>
 </html>

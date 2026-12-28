@@ -13,8 +13,8 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, attachments
-from .config import ADMIN_USERS, DATA_DIR, DEFAULT_MODEL, DEV_USER, INTERNAL_TOKEN, MCP_TOKEN, MCP_USER, STATIC_DIR
+from . import __version__, attachments, studio
+from .config import ADMIN_USERS, AI_DAILY, DATA_DIR, DEFAULT_MODEL, DEV_USER, INTERNAL_TOKEN, MCP_TOKEN, MCP_USER, STATIC_DIR
 from .db import (
     add_attachment,
     add_message,
@@ -29,6 +29,7 @@ from .db import (
     list_projects,
     parse_requirements,
     save_project,
+    take_ai,
 )
 from .documents import build_markdown, render_html, render_pdf, requirements_json
 
@@ -46,6 +47,7 @@ from .engine import (
     missing_items,
     user_is_done,
 )
+from .intake import hold
 from .input_guard import append_raw_note, classify_user_input, completion_body
 from .llm import OllamaError, chat_turn, health as ollama_health, summarize_attachment, finalize_design
 from .models import (
@@ -80,7 +82,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-project_locks: dict[str, asyncio.Lock] = {}
+app.mount("/images", StaticFiles(directory=STATIC_DIR / "images"), name="images")
+project_locks = studio.project_locks
 
 
 def _valid_username(value: str) -> bool:
@@ -221,6 +224,8 @@ def replace_requirements(
     row = get_project(owner, project_id)
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
+    if studio.lock_for(owner, project_id).locked():
+        raise HTTPException(status_code=409, detail=studio.BUSY_MSG)
     requirements.revision = max(requirements.revision, parse_requirements(row).revision + 1)
     document = build_markdown(requirements)
     save_project(owner, project_id, requirements, document)
@@ -244,7 +249,7 @@ def _attachments_context(project_id: str) -> str:
         parts.append(f"### {row['filename']}\n{summary}")
     context = "\n\n".join(parts)
     # 5ファイル×要約で膨らみすぎないよう、ここでも上限を置く
-    return context[:8000]
+    return hold(context)[0][:8000]      # 1.0 のときに保存した要約にも効くように、渡す直前に外す
 
 
 # ---------------------------------------------------------------------------
@@ -312,11 +317,17 @@ async def upload_attachment(
         stored.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # 要約に失敗しても資料は残す。抽出テキストの先頭を代わりに入れておく。
+    # 資料の中の、AI に向けた指示らしい行は読ませない。資料は利用者の指示ではない。
+    text, held = hold(extracted.text); flagged = len(held)
+    if flagged:
+        extracted.note = (extracted.note + f" AIへの指示のように読める{flagged}行は、読ませずに外しました。").strip()
+    # 要約に失敗しても、今日の回数を使い切っていても、資料は残す。抽出テキストの先頭を代わりに入れておく。
     try:
-        summary = await summarize_attachment(row["model"] or DEFAULT_MODEL, filename, extracted.text)
+        if not take_ai(owner, AI_DAILY):
+            raise OllamaError("daily limit")
+        summary = hold(await summarize_attachment(row["model"] or DEFAULT_MODEL, filename, text))[0]
     except Exception:
-        summary = extracted.text[:1500]
+        summary = text[:1500]
 
     record = add_attachment(
         project_id=project_id, attachment_id=attachment_id, filename=filename,
@@ -432,6 +443,11 @@ async def send_message(
         body = completion_body(content)
         if body:
             req = append_raw_note(req, body)
+        if not take_ai(owner, AI_DAILY):
+            updated = append_raw_note(req, content) if not body else req
+            save_project(owner, project_id, updated, build_markdown(updated), llm_warning="")
+            add_message(owner, project_id, "assistant", "いただいた内容は要件メモに残しました。" + studio.LIMIT_MSG)
+            return _detail(owner, project_id)
         warning = ""
         try:
             turn = await chat_turn(
@@ -460,12 +476,12 @@ async def send_message(
             logger.warning("requirements sections still empty after preserve: %s", dropped)
         # 機能要件が揃ったのに設計側の項目が空、という状態で止めない。
         # 利用者はシステム設計の専門家ではないので、スコープやリスクを尋ねても
-        # 答えられず完成度が上がらないまま放置される(necco647700のプロジェクトが
+        # 答えられず完成度が上がらないまま放置される(実際の案件が
         # 80%で停止した)。業務上のblockingな未決が無ければAIが埋めて仕上げる。
         # 「入力完了」が押されていたら、blockingな未決が残っていてもAIが決めて進める。
         # もう伝えることが無いと言っている相手に問い続けても前へ進まない。
         done = user_is_done(content)
-        if not warning and should_autocomplete(turn.requirements, user_done=done):
+        if not warning and should_autocomplete(turn.requirements, user_done=done) and take_ai(owner, AI_DAILY):
             missing = [item["label"] for item in missing_items(turn.requirements)]
             try:
                 final = await finalize_design(
@@ -506,9 +522,17 @@ async def finalize(
     自動仕上げが入る前に作られ、80%などで止まったままのプロジェクト用。
     利用者に設計の質問をせず、こちらで決めて埋める。
     """
-    row = get_project(owner, project_id)
-    if not row:
+    if not get_project(owner, project_id):
         raise HTTPException(status_code=404, detail="Project not found")
+    lock = studio.lock_for(owner, project_id)
+    if lock.locked():
+        raise HTTPException(status_code=409, detail=studio.BUSY_MSG)
+    async with lock:
+        return await _finalize(owner, project_id)
+
+
+async def _finalize(owner: str, project_id: str) -> ProjectDetail:
+    row = get_project(owner, project_id)
     req = parse_requirements(row)
     missing = [item["label"] for item in missing_items(req)]
     if not missing:
@@ -518,6 +542,8 @@ async def finalize(
             status_code=400,
             detail="機能要件がまだありません。先に何を作るかを相談してください。",
         )
+    if not take_ai(owner, AI_DAILY):
+        raise HTTPException(status_code=429, detail=studio.LIMIT_MSG)
     history_models = get_messages(owner, project_id, limit=30)
     history = [{"role": m.role, "content": m.content} for m in history_models]
     try:
@@ -541,6 +567,8 @@ def regenerate(
     row = get_project(owner, project_id)
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
+    if studio.lock_for(owner, project_id).locked():
+        raise HTTPException(status_code=409, detail=studio.BUSY_MSG)
     req = parse_requirements(row)
     # 再生成が成功した時点で、前回のLLM警告は事実ではなくなる。引き継ぐと
     # 解消済みのエラーが画面に出続ける(2026-08-03、利用者の画面に残り続けた)。
@@ -585,7 +613,7 @@ def document_html(
     row = get_project(owner, project_id)
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
-    return HTMLResponse(render_html(row["document_markdown"], row["name"]))
+    return HTMLResponse(render_html(row["document_markdown"], row["name"], parse_requirements(row), studio.brand_html(owner)))
 
 
 @app.get("/api/projects/{project_id}/document.pdf", response_class=FileResponse)
@@ -597,7 +625,7 @@ def document_pdf(
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
     export = DATA_DIR / "exports" / f"{project_id}-system-design.pdf"
-    render_pdf(row["document_markdown"], row["name"], export)
+    render_pdf(row["document_markdown"], row["name"], export, parse_requirements(row), studio.brand_html(owner))
     return FileResponse(
         export,
         media_type="application/pdf",
@@ -611,18 +639,23 @@ def mermaid_source(
     diagram: str,
     owner: str = Depends(authenticated_owner),
 ) -> PlainTextResponse:
-    if diagram not in {"architecture", "class", "sequence"}:
+    if diagram not in {"architecture", "class", "sequence", "flow"}:
         raise HTTPException(status_code=404, detail="Unknown diagram")
     row = get_project(owner, project_id)
     if not row:
         raise HTTPException(status_code=404, detail="Project not found")
-    blocks = re_mermaid_blocks(row["document_markdown"])
-    indexes = {"architecture": 0, "class": 1, "sequence": 2}
-    index = indexes[diagram]
+    text = row["document_markdown"]
+    blocks = re_mermaid_blocks(text)
+    marks = {"architecture": "%% kar:arch", "class": "%% kar:class", "sequence": "%% kar:seq:", "flow": "%% kar:flow:"}
+    if "%% kar:" in text:      # 1.1.0 から。図の数が案件ごとに違うので、順番でなく印で選ぶ
+        blocks = [b for b in blocks if marks[diagram] in b]
+        index = 0
+    else:
+        index = {"architecture": 0, "class": 1, "sequence": 2, "flow": 99}[diagram]
     if len(blocks) <= index:
-        raise HTTPException(status_code=404, detail="Diagram not found")
+        raise HTTPException(status_code=404, detail="その図は、まだありません")
     return PlainTextResponse(
-        blocks[index],
+        blocks[index] if index or "%% kar:" not in text else "\n\n".join(blocks),
         headers={"Content-Disposition": f'attachment; filename="{project_id}-{diagram}.mmd"'},
     )
 
@@ -631,6 +664,9 @@ def re_mermaid_blocks(markdown_text: str) -> list[str]:
     import re
 
     return [block.strip() for block in re.findall(r"```mermaid\s*(.*?)```", markdown_text, re.DOTALL)]
+
+
+app.include_router(studio.build_router(authenticated_owner, _attachments_context))
 
 
 # ---- AI の窓口（MCP・読むだけ・2026-12-05） ----

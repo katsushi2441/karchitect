@@ -20,6 +20,9 @@ upload public/karchitect_data/.htaccess karchitect_data/.htaccess
 upload static/index.html karchitect_app.html
 upload static/styles.css assets/karchitect.css
 upload static/app.js assets/karchitect.js
+upload static/studio.js assets/karchitect-studio.js
+upload static/share.js assets/karchitect-share.js
+upload static/share.html karchitect_share.html
 upload static/vendor/mermaid.min.js assets/karchitect-mermaid.min.js
 if [[ -f public/karchitect_config.php ]]; then
   upload public/karchitect_config.php karchitect_config.php

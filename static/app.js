@@ -180,7 +180,7 @@ function renderCurrent() {
   renderNextAction(project.next_action);
   renderMessages(project.messages);
   renderRequirements(project.requirements);
-  renderQuestions(project.requirements.open_questions || []);
+  if (window.studioRender) window.studioRender();
   setExportLinks(project.id);
   const warning = $("#warning");
   const notices = [];
@@ -272,19 +272,12 @@ function renderRequirements(req) {
     section("制約", tags(req.constraints));
 }
 
-function renderQuestions(questions) {
-  const open = questions.filter((item) => item.status === "open");
-  $("#questionsView").innerHTML = open.length ? open.map((item) => `
-    <div class="question-card ${item.importance === "blocking" ? "blocking" : ""}">
-      <span>${escapeHtml(item.id)} · ${escapeHtml(item.importance)} · ${escapeHtml(item.category)}</span>
-      <p>${escapeHtml(item.question)}</p>
-    </div>`).join("") : `<div class="question-card"><p>現在、未回答の質問はありません。</p></div>`;
-}
-
 function setExportLinks(id) {
   // 出力は課金ゲート(1回目無料・2回目から都度100円 or 10,000 URLAI)経由でダウンロード
   $("#downloadMarkdown").dataset.path = `/api/projects/${id}/document.md`;
   $("#downloadMarkdown").dataset.fname = `${state.current.name || "design"}.md`;
+  $("#downloadDocx").dataset.path = `/api/projects/${id}/document.docx`;
+  $("#downloadDocx").dataset.fname = `${state.current.name || "design"}.docx`;
   $("#downloadJson").dataset.path = `/api/projects/${id}/requirements.json`;
   $("#downloadJson").dataset.fname = "requirements.json";
   $("#downloadPdf").dataset.path = `/api/projects/${id}/document.pdf`;
@@ -528,13 +521,15 @@ async function verifyUrlai() {
 
 document.addEventListener("DOMContentLoaded", async () => {
   $("#newProjectButton").addEventListener("click", openDialog);
+  // 「設計書はオープンソースと同じ扱い」は、当社が動かしている公開サービスだけの決まり。導入した会社の画面には出さない
+  if (location.hostname === "kurage.exbridge.jp") $("#kurageCaution").classList.remove("hidden");
   $("#cancelDialog").addEventListener("click", () => $("#projectDialog").close());
   $("#projectForm").addEventListener("submit", createProject);
   $("#billingClose").addEventListener("click", () => $("#billingDialog").close());
   $("#billingVerifyUrlai").addEventListener("click", verifyUrlai);
   $("#exportBillingClose").addEventListener("click", () => $("#exportBillingDialog").close());
   $("#exportVerifyUrlai").addEventListener("click", verifyExportUrlai);
-  for (const id of ["downloadMarkdown", "downloadJson", "downloadPdf", "downloadMermaid"]) {
+  for (const id of ["downloadDocx", "downloadMarkdown", "downloadJson", "downloadPdf", "downloadMermaid"]) {
     $("#" + id).addEventListener("click", (event) => {
       event.preventDefault();
       const el = event.currentTarget;

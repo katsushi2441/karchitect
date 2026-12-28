@@ -75,10 +75,24 @@ function kar_route($path, $method) {
     if (preg_match('#^/api/projects/[a-f0-9]{12}/requirements$#', $path)) {
         return $method === 'PUT';
     }
-    if (preg_match('#^/api/projects/[a-f0-9]{12}/(document\.(md|html|pdf)|requirements\.json)$#', $path)) {
+    // 1.1.0: 議事録の取り込み・項目の確認・版・お客様のリンク・会社の設定
+    if ($path === '/api/profile') {
+        return in_array($method, array('GET', 'PUT'), true);
+    }
+    if (preg_match('#^/api/projects/[a-f0-9]{12}/studio$#', $path)
+            || preg_match('#^/api/projects/[a-f0-9]{12}/versions/\d{1,4}/(diff|(staff|customer)\.(html|pdf|docx|md))$#', $path)) {
         return $method === 'GET';
     }
-    if (preg_match('#^/api/projects/[a-f0-9]{12}/mermaid/(architecture|class|sequence)$#', $path)) {
+    if (preg_match('#^/api/projects/[a-f0-9]{12}/intakes/[a-f0-9]{12}$#', $path)) {
+        return in_array($method, array('GET', 'DELETE'), true);
+    }
+    if (preg_match('#^/api/projects/[a-f0-9]{12}/(intakes|draft|item|versions|members|delete|flow-notes/clear|intakes/[a-f0-9]{12}/(resume|pick)|versions/\d{1,4}/(decide|apply)|members/\d{1,9}/stop)$#', $path)) {
+        return $method === 'POST';
+    }
+    if (preg_match('#^/api/projects/[a-f0-9]{12}/(document\.(md|html|pdf|docx)|requirements\.json)$#', $path)) {
+        return $method === 'GET';
+    }
+    if (preg_match('#^/api/projects/[a-f0-9]{12}/mermaid/(architecture|class|sequence|flow)$#', $path)) {
         return $method === 'GET';
     }
     // 参考資料。一覧とアップロード。
@@ -153,7 +167,7 @@ function kar_proxy_upload($path, $user) {
     exit;
 }
 
-function kar_proxy($method, $path, $user, $consume_credit_user = null) {
+function kar_proxy($method, $path, $user, $consume_credit_user = null, $share = '') {
     // RQDB4AIの待ち行列とLLM生成は数分かかる。PHP側だけ先に切らない。
     @set_time_limit(0);
     $api_timeout = defined('KARCHITECT_API_TIMEOUT')
@@ -162,9 +176,13 @@ function kar_proxy($method, $path, $user, $consume_credit_user = null) {
     $headers = array(
         'Accept: */*',
         'Content-Type: application/json',
-        'X-KArchitect-Token: ' . KARCHITECT_API_TOKEN,
-        'X-KArchitect-User: ' . $user,
     );
+    if ($share !== '') {      // お客様・確認者の画面。利用者としての権限は渡さない
+        $headers[] = 'X-KArchitect-Share: ' . $share;
+    } else {
+        $headers[] = 'X-KArchitect-Token: ' . KARCHITECT_API_TOKEN;
+        $headers[] = 'X-KArchitect-User: ' . $user;
+    }
     if (isset($GLOBALS['act_as']) && $GLOBALS['act_as'] !== '') {
         $headers[] = 'X-KArchitect-Act-As: ' . $GLOBALS['act_as'];
     }
@@ -177,7 +195,7 @@ function kar_proxy($method, $path, $user, $consume_credit_user = null) {
     curl_setopt($ch, CURLOPT_HEADER, true);
     if (in_array($method, array('POST', 'PUT'), true)) {
         $raw = file_get_contents('php://input');
-        if (strlen($raw) > 100000) {
+        if (strlen($raw) > 1000000) {   // 議事録（10万文字まで）とロゴを通すため
             kar_error(413, '入力が大きすぎます');
         }
         if ($raw !== '') {
@@ -346,6 +364,24 @@ function kar_mcp_run() {
     ));
 }
 
+// お客様・確認者の画面（1.1.0）。X のログインは要らない。鍵はヘッダーで受け、確かめるのは API 側
+if (isset($_GET['share'])) {
+    $f = __DIR__ . '/karchitect_share.html';
+    if (!is_file($f)) { http_response_code(503); exit('準備中です'); }
+    header('Content-Type: text/html; charset=utf-8'); header('Cache-Control: no-store'); header('Referrer-Policy: no-referrer'); header('X-Robots-Tag: noindex, nofollow');
+    echo str_replace('<script src="/static/share.js">', '<script>window.KARCHITECT_GATEWAY=' . json_encode($THIS_FILE) . ';</script><script src="assets/karchitect-share.js?v=' . (int)@filemtime(__DIR__ . '/assets/karchitect-share.js') . '">', file_get_contents($f));
+    exit;
+}
+if (isset($_GET['share_api'])) {
+    $path = (string)$_GET['share_api']; $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $key = isset($_SERVER['HTTP_X_KARCHITECT_SHARE']) ? (string)$_SERVER['HTTP_X_KARCHITECT_SHARE'] : '';
+    $okPath = ($method === 'GET' && preg_match('#^/api/share(\?no=\d{1,4}|/document/\d{1,4}\.(html|pdf|docx))?$#', $path))
+        || ($method === 'POST' && preg_match('#^/api/share/(answers|decide)/\d{1,4}$#', $path));
+    if (!$okPath || !preg_match('/^[A-Za-z0-9_-]{30,60}$/', $key)) { kar_error($okPath ? 401 : 404, 'このリンクは使えません。担当の方にお知らせください。'); }
+    $act_as = '';
+    kar_proxy($method, $path, '', null, $key);
+}
+
 if (isset($_GET['api']) && $_GET['api'] === 'mcp') {
     kar_mcp_run();
 }
@@ -423,7 +459,7 @@ if (isset($_GET['api'])) {
     }
     // 設計書出力(ダウンロード)のゲート: 1回目無料、2回目からエクスポートクレジット必須。
     // 画面内プレビュー(document.html)は無料のまま(アプリ表示に必須のため対象外)。
-    if (preg_match('#^/api/projects/[a-f0-9]{12}/(document\.(md|pdf)|requirements\.json|mermaid/(architecture|class|sequence))$#', $path)
+    if (preg_match('#^/api/projects/[a-f0-9]{12}/(document\.(md|pdf|docx)|requirements\.json|mermaid/(architecture|class|sequence|flow)|versions/\d{1,4}/(staff|customer)\.(pdf|docx|md))$#', $path)
             && $method === 'GET') {
         if (kar_bill_is_free_user($session_user)) {
             kar_proxy($method, $path, $session_user);   // 無料利用ユーザーは出力課金なし(カウントもしない)
@@ -632,8 +668,9 @@ if (!is_file($app_file)) {
     exit;
 }
 $html = file_get_contents($app_file);
-$html = str_replace('/static/styles.css', 'assets/karchitect.css', $html);
-$html = str_replace('/static/app.js', 'assets/karchitect.js', $html);
+$html = str_replace('/static/styles.css', 'assets/karchitect.css?v=' . (int)@filemtime(__DIR__ . '/assets/karchitect.css'), $html);
+$html = str_replace('/static/app.js', 'assets/karchitect.js?v=' . (int)@filemtime(__DIR__ . '/assets/karchitect.js'), $html);
+$html = str_replace('/static/studio.js', 'assets/karchitect-studio.js?v=' . (int)@filemtime(__DIR__ . '/assets/karchitect-studio.js'), $html);
 $runtime = '<script>'
     . 'window.KARCHITECT_GATEWAY=' . json_encode($THIS_FILE, JSON_UNESCAPED_SLASHES) . ';'
     . 'window.KARCHITECT_IS_ADMIN=' . ($is_admin ? 'true' : 'false') . ';window.KARCHITECT_ACT_AS=' . json_encode($act_as) . ';window.KARCHITECT_CSRF=' . json_encode($csrf, JSON_UNESCAPED_SLASHES) . ';'

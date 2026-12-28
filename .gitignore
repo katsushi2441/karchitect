@@ -17,3 +17,5 @@ data/*.sqlite*
 
 # 利用者が添付したファイル（公開しない）
 data/uploads/
+
+outputs/

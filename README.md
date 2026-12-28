@@ -4,6 +4,7 @@
 
 Kurage Architect (`karchitect`) は、ローカルの Gemma 4 12B と相談しながら、
 曖昧なアイデアを要件JSONとシステム設計書へ育てるオープンソースの設計スタジオです。
+1.1.0 から、システム開発会社がお客様への聞き取りに使う機能（議事録の取り込み・業務の流れ・版・お客様の確認）を足しました。
 
 ## 主な機能
 
@@ -11,7 +12,13 @@ Kurage Architect (`karchitect`) は、ローカルの Gemma 4 12B と相談し�
 - 確定事項・提案・仮定・未決事項を分離した要件JSON
 - `discover → clarify → specify → plan → design → review → ready` の仕様駆動フロー
 - 機能要件、非機能要件、受入条件、データ、外部連携、リスクの継続更新
-- Markdown、要件JSON、Mermaid、HTML、PDF出力
+- Word、PDF、HTML、Markdown、要件JSON、Mermaid の出力。Word は会社名・ロゴ・色・改版の記録つき
+- 議事録・文字起こし（貼り付け・.txt・.vtt・.srt）を、元の発言つきの候補に分ける。人が選んだものだけが要件に入る
+- 業務の流れ（今と、変えたあと）・画面と帳票の一覧・処理の順番を、AI が下書きする
+- 「提案」と「確認済み」を分ける。「確認済み」は人が押したときだけ付く
+- 版を残し、前の版との違いを出す。社内の確認が済んだ版だけを、お客様が専用のリンクで確認する
+- 利用者ごとの、AI の1日の回数の上限（`KARCHITECT_AI_DAILY`・既定200回）
+- 案件ごとの消去（会話・議事録・版・添付をまとめて）
 - Gemma 4 12BをOllama経由でローカル実行
 - LLM障害時もユーザー回答を失わないフォールバック保存
 
@@ -31,6 +38,13 @@ claude mcp add karchitect \
 ```
 
 `KARCHITECT_URL` は Python の本体の URL（同じマシンなら `http://127.0.0.1:18347`）か、PHP の入口の `https://…/karchitect.php`。道具は `arch_projects`・`arch_project`・`arch_questions` の3つです。
+
+## 説明書
+
+- [INSTALL.md](INSTALL.md) 導入の手順
+- [docs/01_使い方.md](docs/01_使い方.md) 聞き取りから、お客様の確認まで
+- [docs/02_確かめたことと、確かめていないこと.md](docs/02_確かめたことと、確かめていないこと.md)
+- [docs/03_お客様の画面を公開する.md](docs/03_お客様の画面を公開する.md)
 
 ## OSS統合
 
@@ -75,7 +89,12 @@ Gemma 4は思考型モデルのため、Kurage ArchitectはOllama APIへ必ず
 | PUT | `/api/projects/{id}/requirements` | 要件JSONの手動更新 |
 | GET | `/api/projects/{id}/document.md` | Markdown |
 | GET | `/api/projects/{id}/requirements.json` | 要件JSON |
-| GET | `/api/projects/{id}/document.pdf` | PDF |
+| GET | `/api/projects/{id}/document.pdf`・`document.docx` | PDF・Word |
+| GET | `/api/projects/{id}/studio` | 項目・議事録・版・リンク・記録 |
+| POST | `/api/projects/{id}/intakes` | 議事録の取り込み |
+| POST | `/api/projects/{id}/draft` | 業務の流れ・画面・順番の下書き |
+| POST | `/api/projects/{id}/versions` | 版を作る |
+| GET/POST | `/api/share…` | お客様・確認者の画面（リンクの鍵が要る） |
 | GET | `/api/projects/{id}/mermaid/{diagram}` | Mermaidソース |
 
 ## 公開Web版

@@ -45,6 +45,41 @@ CREATE TABLE IF NOT EXISTS attachments (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_project ON attachments(project_id, created_at);
+-- 1.1.0: 議事録の取り込み・版・お客様と確認者の画面・記録
+CREATE TABLE IF NOT EXISTS intakes (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, source_text TEXT NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+    dropped INTEGER NOT NULL DEFAULT 0, flagged INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS intake_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, intake_id TEXT NOT NULL REFERENCES intakes(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', speaker TEXT NOT NULL DEFAULT '', quote TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending'
+);
+CREATE TABLE IF NOT EXISTS versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    no INTEGER NOT NULL, label TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', requirements_json TEXT NOT NULL, digest TEXT NOT NULL,
+    status TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL,
+    approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL DEFAULT '', approve_note TEXT NOT NULL DEFAULT '',
+    confirmed_by TEXT NOT NULL DEFAULT '', confirmed_at TEXT NOT NULL DEFAULT '', UNIQUE(project_id, no)
+);
+CREATE TABLE IF NOT EXISTS members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    role TEXT NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_on TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL, last_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS responses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, version_id INTEGER NOT NULL REFERENCES versions(id) ON DELETE CASCADE, member_id INTEGER NOT NULL,
+    who TEXT NOT NULL, item_key TEXT NOT NULL, item_title TEXT NOT NULL, verdict TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT '', UNIQUE(version_id, item_key)
+);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    at TEXT NOT NULL, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_project ON events(project_id, id);
+CREATE TABLE IF NOT EXISTS ai_use (day TEXT NOT NULL, owner TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, owner));
+CREATE TABLE IF NOT EXISTS profiles (owner TEXT PRIMARY KEY, json TEXT NOT NULL, logo BLOB, logo_type TEXT NOT NULL DEFAULT '');
 """
 
 
@@ -269,3 +304,39 @@ def delete_attachment(project_id: str, attachment_id: str) -> bool:
             (project_id, attachment_id),
         )
     return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# 1.1.0: 小さな共通の読み書き（app/studio.py から使う）
+# ---------------------------------------------------------------------------
+
+def rows(sql: str, args: tuple = ()) -> list[dict]:
+    with connect() as conn:
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def one(sql: str, args: tuple = ()) -> dict | None:
+    with connect() as conn:
+        r = conn.execute(sql, args).fetchone()
+    return dict(r) if r else None
+
+
+def run(sql: str, args: tuple = ()) -> int:
+    """書き込む。戻り値は、足したときは新しい番号、ほかは変わった行の数。"""
+    with connect() as conn:
+        cur = conn.execute(sql, args)
+        return int(cur.lastrowid) if sql.lstrip().upper().startswith("INSERT") else cur.rowcount
+
+
+def log_event(project_id: str, who: str, action: str, detail: str = "") -> None:
+    run("INSERT INTO events (project_id, at, who, action, detail) VALUES (?,?,?,?,?)", (project_id, now_iso(), who, action, detail[:500]))
+
+
+def take_ai(owner: str, limit: int, n: int = 1) -> bool:
+    """今日の AI の回数を n 回ぶん使う。足りなければ1回も使わずに False。"""
+    if limit <= 0:
+        return True
+    day = now_iso()[:10]
+    with connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO ai_use (day, owner, n) VALUES (?,?,0)", (day, owner))
+        return conn.execute("UPDATE ai_use SET n = n + ? WHERE day = ? AND owner = ? AND n + ? <= ?", (n, day, owner, n, limit)).rowcount == 1
